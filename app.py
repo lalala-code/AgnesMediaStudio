@@ -306,12 +306,12 @@ def settings_dialog() -> None:
 
 def sidebar() -> Settings:
     st.sidebar.title("Agnes 媒体创作台")
-    page = st.sidebar.radio(
+    st.sidebar.radio(
         "页面",
         ["图片生成", "视频生成", "资源库"],
         index=["图片生成", "视频生成", "资源库"].index(st.session_state.page),
+        key="page",
     )
-    st.session_state.page = page
 
     if st.sidebar.button("设置", use_container_width=True):
         settings_dialog()
