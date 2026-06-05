@@ -1,15 +1,30 @@
 # Agnes 媒体创作台
 
-一个本地 Streamlit 应用，用于调用 Agnes AI 做图片生成、视频生成，并管理可复用资源库。
+一个本地 React + FastAPI 应用，用于调用 Agnes AI 做图片生成、视频生成，并管理可复用资源库。
 
 ## 运行
 
+后端：
+
 ```powershell
 cd E:\AgnesMediaStudio
-python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
-streamlit run app.py
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8007
+```
+
+前端：
+
+```powershell
+cd E:\AgnesMediaStudio\frontend
+npm install
+npm run dev
+```
+
+浏览器打开：
+
+```text
+http://127.0.0.1:5173
 ```
 
 在左侧点击“设置”，填写并保存 API Key 和统一 Base URL。配置会保存在本地：
