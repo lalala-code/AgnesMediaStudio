@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+
+data/assets/
+data/uploads/
+data/library.json
+data/settings.yaml
+
+.env
+.streamlit/
