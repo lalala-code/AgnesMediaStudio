@@ -124,6 +124,26 @@ python -m PyInstaller --noconfirm --clean AgnesMediaStudio.spec
 dist/AgnesMediaStudio.exe
 ```
 
+## CI/CD 发布
+
+仓库包含两个 GitHub Actions workflow：
+
+- `.github/workflows/ci.yml`：推送到 `main` 或发起 Pull Request 时自动安装依赖、校验后端导入并构建前端。
+- `.github/workflows/release.yml`：推送 `v*` 版本 tag 或手动运行 workflow 时，在 Windows runner 上构建 EXE 并上传到 GitHub Releases。
+
+创建一个版本发布：
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+发布完成后，可以在 GitHub Releases 下载：
+
+```text
+AgnesMediaStudio-v0.1.0-windows.exe
+```
+
 ## 数据与安全
 
 - `data/settings.yaml` 保存本地 API Key 和对象存储密钥，不应提交到 Git。
