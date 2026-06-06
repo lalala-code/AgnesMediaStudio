@@ -7,12 +7,11 @@ from typing import Any
 from urllib.parse import urlparse
 import json
 import mimetypes
-import shutil
 import uuid
 
 import requests
 
-from .config import ASSETS_DIR, LIBRARY_PATH, UPLOADS_DIR, ensure_dirs
+from .config import ASSETS_DIR, LIBRARY_PATH, ensure_dirs
 
 
 @dataclass
@@ -161,22 +160,18 @@ def add_registered_url(kind: str, url: str, title: str) -> dict[str, Any]:
     )
 
 
-def add_uploaded_file(kind: str, file_name: str, source_path: Path, title: str) -> dict[str, Any]:
-    ensure_dirs()
-    suffix = Path(file_name).suffix or (".mp4" if kind == "video" else ".png")
-    target = UPLOADS_DIR / f"{uuid.uuid4().hex}{suffix}"
-    shutil.copyfile(source_path, target)
-    mime_type, _ = mimetypes.guess_type(str(target))
+def add_storage_uploaded_asset(kind: str, url: str, title: str, mime_type: str | None, object_key: str) -> dict[str, Any]:
     return add_asset(
         Asset(
             id=uuid.uuid4().hex,
             kind=kind,
             title=title,
-            source="local_upload",
-            remote_url=None,
-            local_path=str(target),
+            source="object_storage",
+            remote_url=url,
+            local_path=None,
             mime_type=mime_type,
             created_at=now_iso(),
+            raw_response={"object_key": object_key},
         )
     )
 

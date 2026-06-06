@@ -36,7 +36,7 @@ import {
   getSettings,
   getVideo,
   saveSettings,
-  uploadAsset,
+  uploadStorageAsset,
 } from "./api";
 import "./styles.css";
 
@@ -201,13 +201,34 @@ function SettingsModal({ settings, onClose, onSaved }) {
   const [apiKey, setApiKey] = useState(settings?.api_key || "");
   const [baseUrl, setBaseUrl] = useState(settings?.base_url || "https://apihub.agnes-ai.com/v1");
   const [timeout, setTimeoutValue] = useState(settings?.timeout || 120);
+  const [storageProvider, setStorageProvider] = useState(settings?.storage_provider || "s3");
+  const [storageEndpointUrl, setStorageEndpointUrl] = useState(settings?.storage_endpoint_url || "");
+  const [storageRegion, setStorageRegion] = useState(settings?.storage_region || "");
+  const [storageBucket, setStorageBucket] = useState(settings?.storage_bucket || "");
+  const [storageAccessKeyId, setStorageAccessKeyId] = useState(settings?.storage_access_key_id || "");
+  const [storageSecretAccessKey, setStorageSecretAccessKey] = useState(settings?.storage_secret_access_key || "");
+  const [storagePublicBaseUrl, setStoragePublicBaseUrl] = useState(settings?.storage_public_base_url || "");
+  const [storageKeyPrefix, setStorageKeyPrefix] = useState(settings?.storage_key_prefix || "agnes-assets");
   const [showKey, setShowKey] = useState(false);
+  const [showStorageSecret, setShowStorageSecret] = useState(false);
   const [saving, setSaving] = useState(false);
 
   async function submit() {
     setSaving(true);
     try {
-      const next = await saveSettings({ api_key: apiKey, base_url: baseUrl, timeout });
+      const next = await saveSettings({
+        api_key: apiKey,
+        base_url: baseUrl,
+        timeout,
+        storage_provider: storageProvider,
+        storage_endpoint_url: storageEndpointUrl,
+        storage_region: storageRegion,
+        storage_bucket: storageBucket,
+        storage_access_key_id: storageAccessKeyId,
+        storage_secret_access_key: storageSecretAccessKey,
+        storage_public_base_url: storagePublicBaseUrl,
+        storage_key_prefix: storageKeyPrefix,
+      });
       onSaved(next);
       onClose();
     } finally {
@@ -220,19 +241,55 @@ function SettingsModal({ settings, onClose, onSaved }) {
       <div className="settings-modal">
         <button className="modal-close" onClick={onClose}><X size={24} /></button>
         <h2>Agnes API 设置</h2>
-        <Field label="API Key">
-          <div className="key-field">
-            <input type={showKey ? "text" : "password"} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
-            <button onClick={() => setShowKey(!showKey)}><Eye size={21} /></button>
+        <div className="settings-scroll">
+          <Field label="API Key">
+            <div className="key-field">
+              <input type={showKey ? "text" : "password"} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
+              <button onClick={() => setShowKey(!showKey)}><Eye size={21} /></button>
+            </div>
+          </Field>
+          <Field label="统一 Base URL">
+            <GlassInput value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
+          </Field>
+          <Field label="HTTP 超时时间（秒）">
+            <NumberStepper value={timeout} setValue={setTimeoutValue} min={10} max={600} step={10} />
+          </Field>
+
+          <div className="settings-section">
+            <h3>对象存储上传</h3>
+            <p>用于把本地素材上传成 Agnes 可用的公网 URL。当前支持 S3 兼容接口。</p>
           </div>
-        </Field>
-        <Field label="统一 Base URL">
-          <GlassInput value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
-        </Field>
-        <Field label="HTTP 超时时间（秒）">
-          <NumberStepper value={timeout} setValue={setTimeoutValue} min={10} max={600} step={10} />
-        </Field>
-        <p className="settings-path">设置文件：{settings?.settings_path || "E:\\AgnesMediaStudio\\data\\settings.yaml"}</p>
+          <div className="grid two">
+            <Field label="存储类型 provider">
+              <GlassSelect value={storageProvider} onChange={(event) => setStorageProvider(event.target.value)} options={[{ value: "s3", label: "S3 兼容" }]} />
+            </Field>
+            <Field label="Region">
+              <GlassInput placeholder="例如 us-east-1 / oss-cn-hangzhou" value={storageRegion} onChange={(event) => setStorageRegion(event.target.value)} />
+            </Field>
+          </div>
+          <Field label="Endpoint URL">
+            <GlassInput placeholder="https://s3.amazonaws.com 或 OSS/R2/MinIO Endpoint" value={storageEndpointUrl} onChange={(event) => setStorageEndpointUrl(event.target.value)} />
+          </Field>
+          <Field label="Bucket">
+            <GlassInput placeholder="对象存储 Bucket 名称" value={storageBucket} onChange={(event) => setStorageBucket(event.target.value)} />
+          </Field>
+          <Field label="Access Key ID">
+            <GlassInput value={storageAccessKeyId} onChange={(event) => setStorageAccessKeyId(event.target.value)} />
+          </Field>
+          <Field label="Secret Access Key">
+            <div className="key-field">
+              <input type={showStorageSecret ? "text" : "password"} value={storageSecretAccessKey} onChange={(event) => setStorageSecretAccessKey(event.target.value)} />
+              <button onClick={() => setShowStorageSecret(!showStorageSecret)}><Eye size={21} /></button>
+            </div>
+          </Field>
+          <Field label="公开访问 Base URL">
+            <GlassInput placeholder="例如 https://cdn.example.com 或 Bucket 公网域名" value={storagePublicBaseUrl} onChange={(event) => setStoragePublicBaseUrl(event.target.value)} />
+          </Field>
+          <Field label="上传路径前缀">
+            <GlassInput placeholder="agnes-assets" value={storageKeyPrefix} onChange={(event) => setStorageKeyPrefix(event.target.value)} />
+          </Field>
+          <p className="settings-path">设置文件：{settings?.settings_path || "E:\\AgnesMediaStudio\\data\\settings.yaml"}</p>
+        </div>
         <div className="modal-actions">
           <button className="primary" disabled={saving} onClick={submit}>{saving ? "保存中..." : "保存设置"}</button>
           <button className="secondary" onClick={onClose}>取消</button>
@@ -547,7 +604,7 @@ function LibraryPage({ assets, refreshAssets, state, setState }) {
 
   async function upload() {
     if (!file) return;
-    await uploadAsset({ kind, title: title || file.name, file });
+    await uploadStorageAsset({ kind, title: title || file.name, file });
     update({ file: null, title: "" });
     refreshAssets();
   }
@@ -562,10 +619,10 @@ function LibraryPage({ assets, refreshAssets, state, setState }) {
   return (
     <>
       <section className="panel add-panel">
-        <PanelTitle icon={SlidersHorizontal} title="添加资源" text="登记公网 URL 或上传本地预览文件，资源将作为 Agnes 输入、素材的来源之一被引用与使用。" />
+        <PanelTitle icon={SlidersHorizontal} title="添加资源" text="资源库只登记 Agnes 可用的公网 URL。可直接填写 URL，或先上传到对象存储再自动登记 URL。" />
         <div className="tabs">
           <button className={tab === "url" ? "active" : ""} onClick={() => update({ tab: "url" })}>登记公网 URL</button>
-          <button className={tab === "upload" ? "active" : ""} onClick={() => update({ tab: "upload" })}>上传本地预览文件</button>
+          <button className={tab === "upload" ? "active" : ""} onClick={() => update({ tab: "upload" })}>上传到对象存储</button>
         </div>
         <div className="resource-form">
           <Field label="类型"><GlassSelect value={kind} onChange={(event) => update({ kind: event.target.value })} options={[{ value: "image", label: "Image" }, { value: "video", label: "Video" }]} /></Field>
@@ -584,7 +641,7 @@ function LibraryPage({ assets, refreshAssets, state, setState }) {
                   <strong>{file?.name || "未选择文件"}</strong>
                 </label>
               </Field>
-              <button className="primary" onClick={upload}><Upload size={18} />上传资源</button>
+              <button className="primary" onClick={upload}><Upload size={18} />上传并登记 URL</button>
             </>
           )}
         </div>

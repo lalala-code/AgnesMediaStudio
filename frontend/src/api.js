@@ -42,7 +42,7 @@ export function addGeneratedAsset(payload) {
   });
 }
 
-export function uploadAsset({ kind, title, file }) {
+export function uploadStorageAsset({ kind, title, file }) {
   const form = new FormData();
   form.append("file", file);
   return request(`/assets/upload?kind=${encodeURIComponent(kind)}&title=${encodeURIComponent(title)}`, {
