@@ -132,4 +132,4 @@ dist/AgnesMediaStudio.exe
 
 ## 许可证
 
-未指定许可证。
+本项目使用 MIT License，详见 [LICENSE](LICENSE)。
