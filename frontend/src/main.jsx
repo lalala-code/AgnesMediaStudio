@@ -14,6 +14,7 @@ import {
   Clipboard,
   Clock3,
   Copy,
+  Eye,
   FileImage,
   Folder,
   Image as ImageIcon,
