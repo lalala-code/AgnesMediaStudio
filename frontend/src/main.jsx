@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
+import * as HoverCard from "@radix-ui/react-hover-card";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
+import ReactSelect, { components as selectComponents } from "react-select";
+import Lightbox from "yet-another-react-lightbox";
+import VideoPlugin from "yet-another-react-lightbox/plugins/video";
+import "yet-another-react-lightbox/styles.css";
 import {
   Archive,
   CheckCircle2,
@@ -9,7 +14,6 @@ import {
   Clipboard,
   Clock3,
   Copy,
-  Eye,
   FileImage,
   Folder,
   Image as ImageIcon,
@@ -103,75 +107,99 @@ function isTransientVideoPollError(message) {
   return /fail_to_fetch_task|not found|404|任务不存在/i.test(String(message || ""));
 }
 
+function getAssetPreviewUrl(asset) {
+  return asset?.local_url ? `http://127.0.0.1:8007${asset.local_url}` : asset?.remote_url || "";
+}
+
+function mediaFromAsset(asset) {
+  const src = getAssetPreviewUrl(asset);
+  if (!src) return null;
+  return { type: asset.kind === "video" ? "video" : "image", src, title: asset.title || "" };
+}
+
+function mediaSlide(media) {
+  if (!media) return null;
+  if (media.type === "video") {
+    return {
+      type: "video",
+      width: 1280,
+      height: 720,
+      autoPlay: true,
+      controls: true,
+      sources: [{ src: media.src, type: "video/mp4" }],
+    };
+  }
+  return { src: media.src };
+}
+
+function MediaLightbox({ media, onClose }) {
+  const slide = mediaSlide(media);
+  return (
+    <Lightbox
+      open={Boolean(slide)}
+      close={onClose}
+      slides={slide ? [slide] : []}
+      plugins={[VideoPlugin]}
+      carousel={{ finite: true }}
+      render={{ buttonPrev: () => null, buttonNext: () => null }}
+    />
+  );
+}
+
+function MediaHoverPreview({ media, children }) {
+  if (!media?.src) return children;
+  return (
+    <HoverCard.Root openDelay={120} closeDelay={80}>
+      <HoverCard.Trigger asChild>{children}</HoverCard.Trigger>
+      <HoverCard.Portal>
+        <HoverCard.Content className="media-hover-card" side="right" align="center" sideOffset={12}>
+          {media.type === "video" ? (
+            <video src={media.src} muted loop autoPlay playsInline />
+          ) : (
+            <img src={media.src} alt={media.title || "资源预览"} />
+          )}
+          <HoverCard.Arrow className="media-hover-arrow" />
+        </HoverCard.Content>
+      </HoverCard.Portal>
+    </HoverCard.Root>
+  );
+}
+
+function normalizeSelectOptions(options) {
+  return options.map((option) => {
+    if (typeof option === "string") return { value: option, label: option };
+    return option;
+  });
+}
+
+function SelectOption(props) {
+  const media = props.data?.media;
+  return (
+    <selectComponents.Option {...props}>
+      <MediaHoverPreview media={media}>
+        <span className="select-option-label">{props.label}</span>
+      </MediaHoverPreview>
+    </selectComponents.Option>
+  );
+}
+
 function GlassSelect(props) {
   const { value, onChange, options = [], placeholder = "请选择" } = props;
-  const [open, setOpen] = useState(false);
-  const [rect, setRect] = useState(null);
-  const ref = React.useRef(null);
-  const selected = options.find((item) => item.value === value) || options.find((item) => item === value);
-  const label = typeof selected === "string" ? selected : selected?.label || placeholder;
-  useEffect(() => {
-    if (!open) return;
-    const close = (event) => {
-      if (ref.current && ref.current.contains(event.target)) return;
-      if (event.target.closest?.(".select-menu-portal")) return;
-      setOpen(false);
-    };
-    const reposition = () => {
-      if (ref.current) setRect(ref.current.getBoundingClientRect());
-    };
-    reposition();
-    document.addEventListener("pointerdown", close);
-    window.addEventListener("resize", reposition);
-    window.addEventListener("scroll", reposition, true);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      window.removeEventListener("resize", reposition);
-      window.removeEventListener("scroll", reposition, true);
-    };
-  }, [open]);
-
-  function toggle() {
-    if (ref.current) setRect(ref.current.getBoundingClientRect());
-    setOpen((current) => !current);
-  }
-
+  const selectOptions = normalizeSelectOptions(options);
+  const selected = selectOptions.find((item) => item.value === value) || null;
   return (
-    <div className={cls("custom-select", open && "open")} ref={ref}>
-      <button type="button" onClick={toggle}>
-        <span>{label}</span>
-        <ChevronDown size={18} />
-      </button>
-      {open && rect && createPortal(
-        <div
-          className="select-menu select-menu-portal"
-          style={{
-            left: rect.left,
-            top: rect.bottom + 8,
-            width: rect.width,
-          }}
-        >
-          {options.map((option) => {
-            const itemValue = typeof option === "string" ? option : option.value;
-            const itemLabel = typeof option === "string" ? option : option.label;
-            return (
-              <button
-                type="button"
-                key={itemValue}
-                className={itemValue === value ? "active" : ""}
-                onClick={() => {
-                  onChange({ target: { value: itemValue } });
-                  setOpen(false);
-                }}
-              >
-                {itemLabel}
-              </button>
-            );
-          })}
-        </div>,
-        document.body
-      )}
-    </div>
+    <ReactSelect
+      className="custom-select"
+      classNamePrefix="glass-select"
+      value={selected}
+      options={selectOptions}
+      placeholder={placeholder}
+      isSearchable={false}
+      components={{ Option: SelectOption, IndicatorSeparator: null }}
+      menuPortalTarget={document.body}
+      menuPosition="fixed"
+      onChange={(option) => onChange({ target: { value: option?.value || "" } })}
+    />
   );
 }
 
@@ -190,6 +218,7 @@ function NumberStepper({ value, setValue, min = 0, max = 9999, step = 1 }) {
 }
 
 function Sidebar({ page, setPage, settings, openSettings }) {
+  const projectPath = settings?.project_path || "E:\\AgnesMediaStudio";
   return (
     <aside className="sidebar">
       <div className="brand-icon">◈</div>
@@ -227,8 +256,10 @@ function Sidebar({ page, setPage, settings, openSettings }) {
         </div>
         <div className="path-card">
           <strong>项目路径</strong>
-          <span>{settings?.project_path || "E:\\AgnesMediaStudio"}</span>
-          <Folder size={22} />
+          <span title={projectPath}>{projectPath}</span>
+          <button type="button" title="复制项目路径" onClick={() => navigator.clipboard?.writeText(projectPath)}>
+            <Copy size={18} />
+          </button>
         </div>
       </div>
     </aside>
@@ -388,6 +419,7 @@ function JsonPanel({ payload, title = "请求 JSON" }) {
 
 function ImagePage({ assets, refreshAssets, state, setState }) {
   const update = (patch) => setState((current) => ({ ...current, ...patch }));
+  const [previewMedia, setPreviewMedia] = useState(null);
   const { model, prompt, size, seed, sendSeed, tags, useImg2Img, responseFormat, assetUrl, manualUrl, localImageFile, downloadCopy, result, loading, error } = state;
 
   const imageAssets = assets.filter((asset) => asset.kind === "image" && asset.remote_url);
@@ -461,7 +493,7 @@ function ImagePage({ assets, refreshAssets, state, setState }) {
               <GlassSelect value={responseFormat} onChange={(event) => update({ responseFormat: event.target.value })} options={["url", "omit"]} />
             </Field>
             <Field label="从资源库选择 extra_body.image">
-              <GlassSelect value={assetUrl} onChange={(event) => update({ assetUrl: event.target.value })} placeholder="请选择或输入图片 URL" options={[{ value: "", label: "请选择或输入图片 URL" }, ...imageAssets.map((asset) => ({ value: asset.remote_url, label: asset.title }))]} />
+              <GlassSelect value={assetUrl} onChange={(event) => update({ assetUrl: event.target.value })} placeholder="请选择或输入图片 URL" options={[{ value: "", label: "请选择或输入图片 URL" }, ...imageAssets.map((asset) => ({ value: asset.remote_url, label: asset.title, media: mediaFromAsset(asset) }))]} />
             </Field>
           </div>
           <Field label="手动填写 extra_body.image URL">
@@ -494,14 +526,15 @@ function ImagePage({ assets, refreshAssets, state, setState }) {
           {loading && !error && <LoadingPreview type="image" />}
           {!loading && !result && !error && <EmptyPreview type="image" />}
           {!loading && result?.data?.map((item, index) => (
-            <div className="result-media" key={item.url || index}>
+            <button className="result-media media-trigger" key={item.url || index} onClick={() => setPreviewMedia({ type: "image", src: item.url, title: `生成图片 ${index + 1}` })}>
               <img src={item.url} alt={`生成图片 ${index + 1}`} />
               <code>{item.url}</code>
-            </div>
+            </button>
           ))}
           </div>
           <div className="hint-row"><CircleHelp size={18} />生成的图片将自动保存到资源库，便于后续复用与管理。</div>
         </section>
+        {previewMedia && <MediaLightbox media={previewMedia} onClose={() => setPreviewMedia(null)} />}
       </div>
     </>
   );
@@ -509,6 +542,7 @@ function ImagePage({ assets, refreshAssets, state, setState }) {
 
 function VideoPage({ assets, refreshAssets, state, setState }) {
   const update = (patch) => setState((current) => ({ ...current, ...patch }));
+  const [previewMedia, setPreviewMedia] = useState(null);
   const { model, prompt, mode, ratio, duration, frames, fps, steps, seed, negativePrompt, assetUrl, manualUrl, localInputFile, pollInterval, maxWait, taskTimeout, result, loading, error } = state;
   const inputAssets = assets.filter((asset) => ["image", "video"].includes(asset.kind) && asset.remote_url);
   const safeMode = ["ti2vid", "keyframes"].includes(mode) ? mode : "ti2vid";
@@ -622,7 +656,7 @@ function VideoPage({ assets, refreshAssets, state, setState }) {
           </div>
           <Field label="负面提示词 negative_prompt"><GlassInput placeholder="输入负面提示词（可选）" value={negativePrompt} onChange={(event) => update({ negativePrompt: event.target.value })} /></Field>
           <div className="grid two">
-            <Field label="从资源库选择 image / extra_body.image"><GlassSelect value={assetUrl} onChange={(event) => update({ assetUrl: event.target.value })} options={[{ value: "", label: "选择公网图片或视频 URL" }, ...inputAssets.map((asset) => ({ value: asset.remote_url, label: `${asset.kind === "video" ? "Video" : "Image"} · ${asset.title}` }))]} /></Field>
+            <Field label="从资源库选择 image / extra_body.image"><GlassSelect value={assetUrl} onChange={(event) => update({ assetUrl: event.target.value })} options={[{ value: "", label: "选择公网图片或视频 URL" }, ...inputAssets.map((asset) => ({ value: asset.remote_url, label: `${asset.kind === "video" ? "Video" : "Image"} · ${asset.title}`, media: mediaFromAsset(asset) }))]} /></Field>
             <Field label="手动填写 image URL"><GlassInput placeholder="支持 http(s) 链接" value={manualUrl} onChange={(event) => update({ manualUrl: event.target.value })} /></Field>
           </div>
           <Field label="本地图片/视频（先上传对象存储）">
@@ -650,13 +684,18 @@ function VideoPage({ assets, refreshAssets, state, setState }) {
           {result && (
             <div className="task-card">
               <div className="task-status">{result.status || "unknown"}<span>{result.progress ?? 0}%</span></div>
-              {getVideoUrl(result) && <video src={getVideoUrl(result)} controls />}
+              {getVideoUrl(result) && (
+                <div className="video-trigger media-trigger" role="button" tabIndex={0} onClick={() => setPreviewMedia({ type: "video", src: getVideoUrl(result), title: "生成视频" })} onKeyDown={(event) => event.key === "Enter" && setPreviewMedia({ type: "video", src: getVideoUrl(result), title: "生成视频" })}>
+                  <video src={getVideoUrl(result)} muted playsInline />
+                </div>
+              )}
               <JsonPanel payload={result} title="响应详情" />
             </div>
           )}
           </div>
           <div className="hint-row"><CircleHelp size={18} />任务创建后将自动开始轮询，直到完成或达到最大等待时间。</div>
         </section>
+        {previewMedia && <MediaLightbox media={previewMedia} onClose={() => setPreviewMedia(null)} />}
       </div>
     </>
   );
@@ -677,6 +716,7 @@ function PanelTitle({ icon: Icon, title, text }) {
 function LibraryPage({ assets, refreshAssets, state, setState }) {
   const update = (patch) => setState((current) => ({ ...current, ...patch }));
   const { tab, kind, title, url, query, file, filterKind } = state;
+  const [previewMedia, setPreviewMedia] = useState(null);
 
   async function addUrl() {
     if (!url.trim()) return;
@@ -747,20 +787,21 @@ function LibraryPage({ assets, refreshAssets, state, setState }) {
         </div>
         {filtered.length === 0 && <div className="empty-small">暂无资源</div>}
         <div className="asset-list">
-          {filtered.map((asset) => <AssetCard key={asset.id} asset={asset} onDelete={async () => { await deleteAsset(asset.id); refreshAssets(); }} />)}
+          {filtered.map((asset) => <AssetCard key={asset.id} asset={asset} onPreview={() => setPreviewMedia(mediaFromAsset(asset))} onDelete={async () => { await deleteAsset(asset.id); refreshAssets(); }} />)}
         </div>
         <div className="pagination"><button>‹</button><button className="current">1</button><button>›</button><button className="page-size">10 条/页</button></div>
       </section>
+      {previewMedia && <MediaLightbox media={previewMedia} onClose={() => setPreviewMedia(null)} />}
     </>
   );
 }
 
-function AssetCard({ asset, onDelete }) {
-  const preview = asset.local_url ? `http://127.0.0.1:8007${asset.local_url}` : asset.remote_url;
+function AssetCard({ asset, onPreview, onDelete }) {
+  const preview = getAssetPreviewUrl(asset);
   return (
     <article className="asset-card">
-      <div className="thumb">
-        {asset.kind === "video" ? <video src={preview} controls /> : preview ? <img src={preview} alt={asset.title} /> : <ImageIcon size={54} />}
+      <div className="thumb media-trigger" role="button" tabIndex={preview ? 0 : -1} onClick={preview ? onPreview : undefined} onKeyDown={(event) => preview && event.key === "Enter" && onPreview()}>
+        {asset.kind === "video" ? <video src={preview} muted playsInline /> : preview ? <img src={preview} alt={asset.title} /> : <ImageIcon size={54} />}
       </div>
       <div className="asset-info">
         <h4>{asset.title || asset.id}</h4>
@@ -768,7 +809,9 @@ function AssetCard({ asset, onDelete }) {
         {asset.remote_url && <PathRow icon={LinkIcon} label="公网 URL" value={asset.remote_url} />}
         {asset.local_path && <PathRow icon={Folder} label="本地预览文件" value={asset.local_path} />}
       </div>
-      <button className="delete" onClick={onDelete}><Trash2 size={18} />删除</button>
+      <div className="asset-actions">
+        <button className="delete" onClick={onDelete}><Trash2 size={18} />删除</button>
+      </div>
     </article>
   );
 }

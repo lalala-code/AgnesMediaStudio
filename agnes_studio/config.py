@@ -1,7 +1,11 @@
 from pathlib import Path
 import os
+import sys
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
+if getattr(sys, "frozen", False):
+    ROOT_DIR = Path(sys.executable).resolve().parent
+else:
+    ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / "data"
 ASSETS_DIR = DATA_DIR / "assets"
 UPLOADS_DIR = DATA_DIR / "uploads"
