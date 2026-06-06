@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   Archive,
@@ -65,7 +66,75 @@ function GlassInput(props) {
 }
 
 function GlassSelect(props) {
-  return <select className="input select" {...props} />;
+  const { value, onChange, options = [], placeholder = "请选择" } = props;
+  const [open, setOpen] = useState(false);
+  const [rect, setRect] = useState(null);
+  const ref = React.useRef(null);
+  const selected = options.find((item) => item.value === value) || options.find((item) => item === value);
+  const label = typeof selected === "string" ? selected : selected?.label || placeholder;
+  useEffect(() => {
+    if (!open) return;
+    const close = (event) => {
+      if (ref.current && ref.current.contains(event.target)) return;
+      if (event.target.closest?.(".select-menu-portal")) return;
+      setOpen(false);
+    };
+    const reposition = () => {
+      if (ref.current) setRect(ref.current.getBoundingClientRect());
+    };
+    reposition();
+    document.addEventListener("pointerdown", close);
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+    };
+  }, [open]);
+
+  function toggle() {
+    if (ref.current) setRect(ref.current.getBoundingClientRect());
+    setOpen((current) => !current);
+  }
+
+  return (
+    <div className={cls("custom-select", open && "open")} ref={ref}>
+      <button type="button" onClick={toggle}>
+        <span>{label}</span>
+        <ChevronDown size={18} />
+      </button>
+      {open && rect && createPortal(
+        <div
+          className="select-menu select-menu-portal"
+          style={{
+            left: rect.left,
+            top: rect.bottom + 8,
+            width: rect.width,
+          }}
+        >
+          {options.map((option) => {
+            const itemValue = typeof option === "string" ? option : option.value;
+            const itemLabel = typeof option === "string" ? option : option.label;
+            return (
+              <button
+                type="button"
+                key={itemValue}
+                className={itemValue === value ? "active" : ""}
+                onClick={() => {
+                  onChange({ target: { value: itemValue } });
+                  setOpen(false);
+                }}
+              >
+                {itemLabel}
+              </button>
+            );
+          })}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
 }
 
 function NumberStepper({ value, setValue, min = 0, max = 9999, step = 1 }) {
@@ -77,20 +146,6 @@ function NumberStepper({ value, setValue, min = 0, max = 9999, step = 1 }) {
       </button>
       <button type="button" onClick={() => setValue(Math.min(max, Number(value) + step))}>
         <Plus size={16} />
-      </button>
-    </div>
-  );
-}
-
-function HeaderActions() {
-  return (
-    <div className="top-actions">
-      <button className="pill-button">
-        <CircleHelp size={19} />
-        帮助中心
-      </button>
-      <button className="icon-pill">
-        <MoreHorizontal size={21} />
       </button>
     </div>
   );
@@ -138,54 +193,7 @@ function Sidebar({ page, setPage, settings, openSettings }) {
           <Folder size={22} />
         </div>
       </div>
-
-      <div className="profile-card">
-        <div className="avatar">A</div>
-        <div>
-          <strong>Agnes</strong>
-          <span>创意工作者</span>
-        </div>
-        <ChevronDown size={18} />
-      </div>
     </aside>
-  );
-}
-
-function Hero({ page }) {
-  const meta = {
-    image: {
-      kicker: "AGNES IMAGE WORKFLOW",
-      title: "图片生成",
-      text: "集中管理提示词、图像输入、seed、尺寸和响应格式。生成结果会进入资源库，后续可以继续作为图片或视频输入复用。",
-      type: "image",
-    },
-    video: {
-      kicker: "AGNES VIDEO WORKFLOW",
-      title: "视频生成",
-      text: "创建 Agnes 月度视频任务，支持文生视频、图生视频、多种输入和参数模板模式，并可自定义轮询和保存方式。",
-      type: "video",
-    },
-    library: {
-      kicker: "ASSET LIBRARY",
-      title: "资源库",
-      text: "统一管理 Agnes 生成的结果、外部公网 URL 和本地预览文件，便于团队协作、分享与审阅。",
-      type: "library",
-    },
-  }[page];
-  const Icon = page === "video" ? Video : page === "library" ? Archive : FileImage;
-  return (
-    <section className="hero-card">
-      <div>
-        <div className="kicker">{meta.kicker}</div>
-        <h2>{meta.title}</h2>
-        <p>{meta.text}</p>
-      </div>
-      <div className={cls("hero-visual", meta.type)}>
-        <Icon size={74} />
-        <Sparkles size={22} className="spark s1" />
-        <Sparkles size={16} className="spark s2" />
-      </div>
-    </section>
   );
 }
 
@@ -249,6 +257,26 @@ function EmptyPreview({ type }) {
   );
 }
 
+function LoadingPreview({ type }) {
+  const Icon = type === "video" ? Video : ImageIcon;
+  return (
+    <div className="empty-preview loading-preview" aria-live="polite">
+      <div className="loading-stage">
+        <div className="loading-ring" />
+        <div className="loading-ring delay" />
+        <div className="loading-icon">
+          <Icon size={58} />
+          <Sparkles size={18} className="spark s1" />
+          <Sparkles size={16} className="spark s2" />
+        </div>
+      </div>
+      <h3>{type === "video" ? "视频任务进行中" : "图片生成中"}</h3>
+      <p>{type === "video" ? "正在提交任务并轮询结果，请保持页面打开，完成后会在这里显示视频和响应信息。" : "正在向 Agnes 提交生成请求，请稍候，完成后会在这里显示图片、响应 JSON 和保存状态。"}</p>
+      <div className="loading-dots"><span /><span /><span /></div>
+    </div>
+  );
+}
+
 function JsonPanel({ payload }) {
   const [open, setOpen] = useState(false);
   return (
@@ -263,21 +291,9 @@ function JsonPanel({ payload }) {
   );
 }
 
-function ImagePage({ assets, refreshAssets }) {
-  const [model, setModel] = useState(IMAGE_MODELS[0]);
-  const [prompt, setPrompt] = useState("A cinematic product photo of a translucent glass robot making coffee, soft studio light");
-  const [size, setSize] = useState("1024x768");
-  const [seed, setSeed] = useState(42);
-  const [sendSeed, setSendSeed] = useState(true);
-  const [tags, setTags] = useState("");
-  const [useImg2Img, setUseImg2Img] = useState(false);
-  const [responseFormat, setResponseFormat] = useState("url");
-  const [assetUrl, setAssetUrl] = useState("");
-  const [manualUrl, setManualUrl] = useState("");
-  const [downloadCopy, setDownloadCopy] = useState(true);
-  const [result, setResult] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+function ImagePage({ assets, refreshAssets, state, setState }) {
+  const update = (patch) => setState((current) => ({ ...current, ...patch }));
+  const { model, prompt, size, seed, sendSeed, tags, useImg2Img, responseFormat, assetUrl, manualUrl, downloadCopy, result, loading, error } = state;
 
   const imageAssets = assets.filter((asset) => asset.kind === "image" && asset.remote_url);
   const payload = useMemo(() => {
@@ -295,11 +311,10 @@ function ImagePage({ assets, refreshAssets }) {
   }, [assetUrl, manualUrl, model, prompt, responseFormat, seed, sendSeed, size, tags, useImg2Img]);
 
   async function submit() {
-    setLoading(true);
-    setError("");
+    update({ loading: true, error: "" });
     try {
       const response = await generateImage(payload);
-      setResult(response);
+      update({ result: response });
       const urls = response?.data?.map((item) => item.url).filter(Boolean) || [];
       await Promise.all(urls.map((url, index) => addGeneratedAsset({
         kind: "image",
@@ -313,67 +328,58 @@ function ImagePage({ assets, refreshAssets }) {
       })));
       refreshAssets();
     } catch (err) {
-      setError(err.message);
+      update({ error: err.message });
     } finally {
-      setLoading(false);
+      update({ loading: false });
     }
   }
 
   return (
     <>
-      <Hero page="image" />
       <div className="workspace two-col">
         <section className="panel form-panel">
           <PanelTitle icon={SlidersHorizontal} title="请求参数" text="参数会实时转换为 Agnes 请求 JSON。需要启用图片时，优先从资源库选择已生成或登记过的公网 URL。" />
+          <div className="panel-scroll">
           <Field label="模型 model">
-            <GlassSelect value={model} onChange={(event) => setModel(event.target.value)}>
-              {IMAGE_MODELS.map((item) => <option key={item}>{item}</option>)}
-            </GlassSelect>
+            <GlassSelect value={model} onChange={(event) => update({ model: event.target.value })} options={IMAGE_MODELS} />
           </Field>
           <Field label="提示词 prompt">
-            <textarea className="input textarea" value={prompt} maxLength={1000} onChange={(event) => setPrompt(event.target.value)} />
+            <textarea className="input textarea" value={prompt} maxLength={1000} onChange={(event) => update({ prompt: event.target.value })} />
             <span className="counter">{prompt.length}/1000</span>
           </Field>
           <div className="grid two">
             <Field label="尺寸 size">
-              <GlassSelect value={size} onChange={(event) => setSize(event.target.value)}>
-                {["1024x768", "1024x1024", "768x1024", "1280x720"].map((item) => <option key={item}>{item}</option>)}
-              </GlassSelect>
+              <GlassSelect value={size} onChange={(event) => update({ size: event.target.value })} options={["1024x768", "1024x1024", "768x1024", "1280x720"]} />
             </Field>
             <Field label="Seed">
-              <NumberStepper value={seed} setValue={setSeed} min={0} max={2147483647} step={1} />
+              <NumberStepper value={seed} setValue={(value) => update({ seed: value })} min={0} max={2147483647} step={1} />
             </Field>
           </div>
           <div className="grid two">
             <Field label="应用原生图 tags">
-              <GlassInput placeholder="添加应用原生图标签（英文逗号分隔）" value={useImg2Img ? "img2img" : ""} onChange={(event) => setUseImg2Img(Boolean(event.target.value))} />
+              <GlassInput placeholder="添加应用原生图标签（英文逗号分隔）" value={useImg2Img ? "img2img" : ""} onChange={(event) => update({ useImg2Img: Boolean(event.target.value) })} />
             </Field>
             <Field label="标签 tags">
-              <GlassInput placeholder="添加标签（英文逗号分隔）" value={tags} onChange={(event) => setTags(event.target.value)} />
+              <GlassInput placeholder="添加标签（英文逗号分隔）" value={tags} onChange={(event) => update({ tags: event.target.value })} />
             </Field>
           </div>
           <div className="grid two">
             <Field label="extra_body.response_format">
-              <GlassSelect value={responseFormat} onChange={(event) => setResponseFormat(event.target.value)}>
-                <option>url</option>
-                <option>omit</option>
-              </GlassSelect>
+              <GlassSelect value={responseFormat} onChange={(event) => update({ responseFormat: event.target.value })} options={["url", "omit"]} />
             </Field>
             <Field label="从资源库选择 extra_body.image">
-              <GlassSelect value={assetUrl} onChange={(event) => setAssetUrl(event.target.value)}>
-                <option value="">请选择或输入图片 URL</option>
-                {imageAssets.map((asset) => <option key={asset.id} value={asset.remote_url}>{asset.title}</option>)}
-              </GlassSelect>
+              <GlassSelect value={assetUrl} onChange={(event) => update({ assetUrl: event.target.value })} placeholder="请选择或输入图片 URL" options={[{ value: "", label: "请选择或输入图片 URL" }, ...imageAssets.map((asset) => ({ value: asset.remote_url, label: asset.title }))]} />
             </Field>
           </div>
           <Field label="手动填写 extra_body.image URL">
-            <GlassInput placeholder="支持 http(s) 链接" value={manualUrl} onChange={(event) => setManualUrl(event.target.value)} />
+            <GlassInput placeholder="支持 http(s) 链接" value={manualUrl} onChange={(event) => update({ manualUrl: event.target.value })} />
           </Field>
           <label className="check-row">
-            <input type="checkbox" checked={downloadCopy} onChange={(event) => setDownloadCopy(event.target.checked)} />
+            <input type="checkbox" checked={downloadCopy} onChange={(event) => update({ downloadCopy: event.target.checked })} />
             将生成图片下载到本地资源库
           </label>
           <JsonPanel payload={payload} />
+          </div>
           <button className="primary wide" onClick={submit} disabled={loading}>
             <Sparkles size={18} />
             {loading ? "生成中..." : "生成图片"}
@@ -381,14 +387,17 @@ function ImagePage({ assets, refreshAssets }) {
         </section>
         <section className="panel result-panel">
           <PanelTitle icon={ImageIcon} title="结果预览" />
+          <div className="panel-scroll result-scroll">
           {error && <div className="error-box">{error}</div>}
-          {!result && !error && <EmptyPreview type="image" />}
+          {loading && !error && <LoadingPreview type="image" />}
+          {!loading && !result && !error && <EmptyPreview type="image" />}
           {result?.data?.map((item, index) => (
             <div className="result-media" key={item.url || index}>
               <img src={item.url} alt={`生成图片 ${index + 1}`} />
               <code>{item.url}</code>
             </div>
           ))}
+          </div>
           <div className="hint-row"><CircleHelp size={18} />生成的图片将自动保存到资源库，便于后续复用与管理。</div>
         </section>
       </div>
@@ -396,24 +405,9 @@ function ImagePage({ assets, refreshAssets }) {
   );
 }
 
-function VideoPage({ assets, refreshAssets }) {
-  const [model, setModel] = useState(VIDEO_MODELS[0]);
-  const [prompt, setPrompt] = useState("A slow cinematic dolly shot through a neon greenhouse while glass flowers bloom with synchronized ambient sound");
-  const [mode, setMode] = useState("s2vd");
-  const [ratio, setRatio] = useState("1152x768");
-  const [duration, setDuration] = useState(5);
-  const [frames, setFrames] = useState(121);
-  const [fps, setFps] = useState(24);
-  const [steps, setSteps] = useState(30);
-  const [seed, setSeed] = useState(1234);
-  const [negativePrompt, setNegativePrompt] = useState("");
-  const [assetUrl, setAssetUrl] = useState("");
-  const [manualUrl, setManualUrl] = useState("");
-  const [pollInterval, setPollInterval] = useState(10);
-  const [maxWait, setMaxWait] = useState(1800);
-  const [result, setResult] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+function VideoPage({ assets, refreshAssets, state, setState }) {
+  const update = (patch) => setState((current) => ({ ...current, ...patch }));
+  const { model, prompt, mode, ratio, duration, frames, fps, steps, seed, negativePrompt, assetUrl, manualUrl, pollInterval, maxWait, taskTimeout, result, loading, error } = state;
   const imageAssets = assets.filter((asset) => asset.kind === "image" && asset.remote_url);
 
   const [width, height] = ratio.split("x").map(Number);
@@ -427,6 +421,7 @@ function VideoPage({ assets, refreshAssets }) {
       height,
       num_frames: Number(frames),
       frame_rate: Number(fps),
+      seconds: String(duration),
       num_inference_steps: Number(steps),
       seed: Number(seed),
     };
@@ -436,21 +431,19 @@ function VideoPage({ assets, refreshAssets }) {
       body.extra_body = { image: images, mode };
     }
     return body;
-  }, [assetUrl, frames, fps, height, manualUrl, mode, model, negativePrompt, prompt, seed, steps, width]);
+  }, [assetUrl, duration, frames, fps, height, manualUrl, mode, model, negativePrompt, prompt, seed, steps, width]);
 
   async function submit() {
-    setLoading(true);
-    setError("");
-    setResult(null);
+    update({ loading: true, error: "", result: null });
     try {
       let response = await createVideo(payload);
-      setResult(response);
+      update({ result: response });
       const taskId = response.task_id || response.id;
       const started = Date.now();
       while (taskId && Date.now() - started < maxWait * 1000) {
         await new Promise((resolve) => setTimeout(resolve, pollInterval * 1000));
         response = await getVideo(taskId);
-        setResult(response);
+        update({ result: response });
         if (["completed", "failed"].includes(String(response.status).toLowerCase())) break;
       }
       if (response.video_url) {
@@ -467,50 +460,53 @@ function VideoPage({ assets, refreshAssets }) {
         refreshAssets();
       }
     } catch (err) {
-      setError(err.message);
+      update({ error: err.message });
     } finally {
-      setLoading(false);
+      update({ loading: false });
     }
   }
 
   return (
     <>
-      <Hero page="video" />
       <div className="workspace two-col">
         <section className="panel form-panel">
           <PanelTitle icon={SlidersHorizontal} title="请求参数" text="配置视频生成任务的各项参数，提交后将在右侧查看任务进度与结果。" />
-          <Field label="模型 model"><GlassSelect value={model} onChange={(event) => setModel(event.target.value)}>{VIDEO_MODELS.map((item) => <option key={item}>{item}</option>)}</GlassSelect></Field>
-          <Field label="提示词 prompt"><textarea className="input textarea" value={prompt} maxLength={2000} onChange={(event) => setPrompt(event.target.value)} /><span className="counter">{prompt.length}/2000</span></Field>
+          <div className="panel-scroll">
+          <Field label="模型 model"><GlassSelect value={model} onChange={(event) => update({ model: event.target.value })} options={VIDEO_MODELS} /></Field>
+          <Field label="提示词 prompt"><textarea className="input textarea" value={prompt} maxLength={2000} onChange={(event) => update({ prompt: event.target.value })} /><span className="counter">{prompt.length}/2000</span></Field>
           <div className="grid two">
-            <Field label="模式 mode"><GlassSelect value={mode} onChange={(event) => setMode(event.target.value)}><option>s2vd</option><option>ti2vid</option><option>keyframes</option></GlassSelect></Field>
-            <Field label="宽高比 ratio"><GlassSelect value={ratio} onChange={(event) => setRatio(event.target.value)}><option value="1152x768">3:2 (1152x768)</option><option value="1280x720">16:9 (1280x720)</option><option value="768x1152">2:3 (768x1152)</option></GlassSelect></Field>
+            <Field label="模式 mode"><GlassSelect value={mode} onChange={(event) => update({ mode: event.target.value })} options={["s2vd", "ti2vid", "keyframes"]} /></Field>
+            <Field label="宽高比 ratio"><GlassSelect value={ratio} onChange={(event) => update({ ratio: event.target.value })} options={[{ value: "1152x768", label: "3:2 (1152x768)" }, { value: "1280x720", label: "16:9 (1280x720)" }, { value: "768x1152", label: "2:3 (768x1152)" }]} /></Field>
           </div>
           <div className="grid three">
-            <Field label="时长 duration（秒）"><NumberStepper value={duration} setValue={setDuration} min={1} max={30} /></Field>
-            <Field label="帧数 num_frames"><NumberStepper value={frames} setValue={setFrames} min={9} max={441} step={8} /></Field>
-            <Field label="帧率 frame_rate（fps）"><NumberStepper value={fps} setValue={setFps} min={1} max={60} /></Field>
+            <Field label="时长 duration（秒）"><NumberStepper value={duration} setValue={(value) => update({ duration: value })} min={1} max={30} /></Field>
+            <Field label="帧数 num_frames"><NumberStepper value={frames} setValue={(value) => update({ frames: value })} min={9} max={441} step={8} /></Field>
+            <Field label="帧率 frame_rate（fps）"><NumberStepper value={fps} setValue={(value) => update({ fps: value })} min={1} max={60} /></Field>
           </div>
           <div className="grid two">
-            <Field label="推理步数 num_inference_steps"><GlassSelect value={steps} onChange={(event) => setSteps(Number(event.target.value))}><option>30</option><option>40</option><option>50</option></GlassSelect></Field>
-            <Field label="随机种子 seed"><GlassInput value={seed} onChange={(event) => setSeed(Number(event.target.value) || 0)} /></Field>
+            <Field label="推理步数 num_inference_steps"><GlassSelect value={String(steps)} onChange={(event) => update({ steps: Number(event.target.value) })} options={["30", "40", "50"]} /></Field>
+            <Field label="随机种子 seed"><GlassInput value={seed} onChange={(event) => update({ seed: Number(event.target.value) || 0 })} /></Field>
           </div>
-          <Field label="负面提示词 negative_prompt"><GlassInput placeholder="输入负面提示词（可选）" value={negativePrompt} onChange={(event) => setNegativePrompt(event.target.value)} /></Field>
+          <Field label="负面提示词 negative_prompt"><GlassInput placeholder="输入负面提示词（可选）" value={negativePrompt} onChange={(event) => update({ negativePrompt: event.target.value })} /></Field>
           <div className="grid two">
-            <Field label="从图像或视频 image / extra_body.image"><GlassSelect value={assetUrl} onChange={(event) => setAssetUrl(event.target.value)}><option value="">Choose image</option>{imageAssets.map((asset) => <option key={asset.id} value={asset.remote_url}>{asset.title}</option>)}</GlassSelect></Field>
-            <Field label="手动填写 image URL"><GlassInput placeholder="支持 http(s) 链接" value={manualUrl} onChange={(event) => setManualUrl(event.target.value)} /></Field>
+            <Field label="从图像或视频 image / extra_body.image"><GlassSelect value={assetUrl} onChange={(event) => update({ assetUrl: event.target.value })} options={[{ value: "", label: "Choose image" }, ...imageAssets.map((asset) => ({ value: asset.remote_url, label: asset.title }))]} /></Field>
+            <Field label="手动填写 image URL"><GlassInput placeholder="支持 http(s) 链接" value={manualUrl} onChange={(event) => update({ manualUrl: event.target.value })} /></Field>
           </div>
           <div className="grid three">
-            <Field label="任务超时间（分） task_timeout"><NumberStepper value={duration * 2} setValue={() => {}} min={1} max={60} /></Field>
-            <Field label="轮询间隔（秒） poll_interval"><NumberStepper value={pollInterval} setValue={setPollInterval} min={3} max={120} /></Field>
-            <Field label="最大等待时间（秒） max_wait_time"><NumberStepper value={maxWait} setValue={setMaxWait} min={30} max={7200} step={30} /></Field>
+            <Field label="任务超时间（分） task_timeout"><NumberStepper value={taskTimeout} setValue={(value) => update({ taskTimeout: value })} min={1} max={60} /></Field>
+            <Field label="轮询间隔（秒） poll_interval"><NumberStepper value={pollInterval} setValue={(value) => update({ pollInterval: value })} min={3} max={120} /></Field>
+            <Field label="最大等待时间（秒） max_wait_time"><NumberStepper value={maxWait} setValue={(value) => update({ maxWait: value })} min={30} max={7200} step={30} /></Field>
           </div>
           <JsonPanel payload={payload} />
+          </div>
           <button className="primary wide" onClick={submit} disabled={loading}><Sparkles size={18} />{loading ? "任务进行中..." : "创建视频任务"}</button>
         </section>
         <section className="panel result-panel">
           <PanelTitle icon={Clock3} title="任务 / 结果" />
+          <div className="panel-scroll result-scroll">
           {error && <div className="error-box">{error}</div>}
-          {!result && !error && <EmptyPreview type="video" />}
+          {loading && !error && !result && <LoadingPreview type="video" />}
+          {!loading && !result && !error && <EmptyPreview type="video" />}
           {result && (
             <div className="task-card">
               <div className="task-status">{result.status || "unknown"}<span>{result.progress ?? 0}%</span></div>
@@ -518,6 +514,7 @@ function VideoPage({ assets, refreshAssets }) {
               {result.video_url && <video src={result.video_url} controls />}
             </div>
           )}
+          </div>
           <div className="hint-row"><CircleHelp size={18} />任务创建后将自动开始轮询，直到完成或达到最大等待时间。</div>
         </section>
       </div>
@@ -537,55 +534,56 @@ function PanelTitle({ icon: Icon, title, text }) {
   );
 }
 
-function LibraryPage({ assets, refreshAssets }) {
-  const [tab, setTab] = useState("url");
-  const [kind, setKind] = useState("image");
-  const [title, setTitle] = useState("");
-  const [url, setUrl] = useState("");
-  const [query, setQuery] = useState("");
-  const [file, setFile] = useState(null);
+function LibraryPage({ assets, refreshAssets, state, setState }) {
+  const update = (patch) => setState((current) => ({ ...current, ...patch }));
+  const { tab, kind, title, url, query, file, filterKind } = state;
 
   async function addUrl() {
     if (!url.trim()) return;
     await addUrlAsset({ kind, title: title || "外部资源", url });
-    setUrl("");
-    setTitle("");
+    update({ url: "", title: "" });
     refreshAssets();
   }
 
   async function upload() {
     if (!file) return;
     await uploadAsset({ kind, title: title || file.name, file });
-    setFile(null);
-    setTitle("");
+    update({ file: null, title: "" });
     refreshAssets();
   }
 
   const filtered = assets.filter((asset) => {
     const hay = `${asset.title || ""} ${asset.remote_url || ""}`.toLowerCase();
-    return hay.includes(query.toLowerCase());
+    const matchQuery = hay.includes(query.toLowerCase());
+    const matchKind = filterKind === "all" || asset.kind === filterKind;
+    return matchQuery && matchKind;
   });
 
   return (
     <>
-      <Hero page="library" />
       <section className="panel add-panel">
         <PanelTitle icon={SlidersHorizontal} title="添加资源" text="登记公网 URL 或上传本地预览文件，资源将作为 Agnes 输入、素材的来源之一被引用与使用。" />
         <div className="tabs">
-          <button className={tab === "url" ? "active" : ""} onClick={() => setTab("url")}>登记公网 URL</button>
-          <button className={tab === "upload" ? "active" : ""} onClick={() => setTab("upload")}>上传本地预览文件</button>
+          <button className={tab === "url" ? "active" : ""} onClick={() => update({ tab: "url" })}>登记公网 URL</button>
+          <button className={tab === "upload" ? "active" : ""} onClick={() => update({ tab: "upload" })}>上传本地预览文件</button>
         </div>
         <div className="resource-form">
-          <Field label="类型"><GlassSelect value={kind} onChange={(event) => setKind(event.target.value)}><option value="image">Image</option><option value="video">Video</option></GlassSelect></Field>
-          <Field label="标题"><GlassInput placeholder="为该资源添加一个标题" value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+          <Field label="类型"><GlassSelect value={kind} onChange={(event) => update({ kind: event.target.value })} options={[{ value: "image", label: "Image" }, { value: "video", label: "Video" }]} /></Field>
+          <Field label="标题"><GlassInput placeholder="为该资源添加一个标题" value={title} onChange={(event) => update({ title: event.target.value })} /></Field>
           {tab === "url" ? (
             <>
-              <Field label="公网 URL"><GlassInput placeholder="https://example.com/asset.png" value={url} onChange={(event) => setUrl(event.target.value)} /></Field>
+              <Field label="公网 URL"><GlassInput placeholder="https://example.com/asset.png" value={url} onChange={(event) => update({ url: event.target.value })} /></Field>
               <button className="primary" onClick={addUrl}><Plus size={18} />添加 URL 资源</button>
             </>
           ) : (
             <>
-              <Field label="本地文件"><input className="input file-input" type="file" onChange={(event) => setFile(event.target.files?.[0] || null)} /></Field>
+              <Field label="本地文件">
+                <label className="file-picker">
+                  <input type="file" onChange={(event) => update({ file: event.target.files?.[0] || null })} />
+                  <span>选择文件</span>
+                  <strong>{file?.name || "未选择文件"}</strong>
+                </label>
+              </Field>
               <button className="primary" onClick={upload}><Upload size={18} />上传资源</button>
             </>
           )}
@@ -595,13 +593,23 @@ function LibraryPage({ assets, refreshAssets }) {
         <div className="library-head">
           <h3>资源（{filtered.length}）</h3>
           <div className="library-tools">
-            <div className="search"><LinkIcon size={18} /><input placeholder="搜索资源标题或 URL" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-            <button className="filter"><SlidersHorizontal size={18} />筛选<ChevronDown size={16} /></button>
+            <div className="search"><LinkIcon size={18} /><input placeholder="搜索资源标题或 URL" value={query} onChange={(event) => update({ query: event.target.value })} /></div>
+            <GlassSelect
+              value={filterKind}
+              onChange={(event) => update({ filterKind: event.target.value })}
+              options={[
+                { value: "all", label: "全部资源" },
+                { value: "image", label: "只看图片" },
+                { value: "video", label: "只看视频" },
+              ]}
+            />
           </div>
         </div>
         {filtered.length === 0 && <div className="empty-small">暂无资源</div>}
-        {filtered.map((asset) => <AssetCard key={asset.id} asset={asset} onDelete={async () => { await deleteAsset(asset.id); refreshAssets(); }} />)}
-        <div className="pagination"><button>‹</button><button className="current">1</button><button>›</button><select><option>10 条/页</option></select></div>
+        <div className="asset-list">
+          {filtered.map((asset) => <AssetCard key={asset.id} asset={asset} onDelete={async () => { await deleteAsset(asset.id); refreshAssets(); }} />)}
+        </div>
+        <div className="pagination"><button>‹</button><button className="current">1</button><button>›</button><button className="page-size">10 条/页</button></div>
       </section>
     </>
   );
@@ -641,6 +649,51 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [assets, setAssets] = useState([]);
   const [error, setError] = useState("");
+  const [imageState, setImageState] = useState({
+    model: IMAGE_MODELS[0],
+    prompt: "A cinematic product photo of a translucent glass robot making coffee, soft studio light",
+    size: "1024x768",
+    seed: 42,
+    sendSeed: true,
+    tags: "",
+    useImg2Img: false,
+    responseFormat: "url",
+    assetUrl: "",
+    manualUrl: "",
+    downloadCopy: true,
+    result: null,
+    loading: false,
+    error: "",
+  });
+  const [videoState, setVideoState] = useState({
+    model: VIDEO_MODELS[0],
+    prompt: "A slow cinematic dolly shot through a neon greenhouse while glass flowers bloom with synchronized ambient sound",
+    mode: "s2vd",
+    ratio: "1152x768",
+    duration: 5,
+    frames: 121,
+    fps: 24,
+    steps: 30,
+    seed: 1234,
+    negativePrompt: "",
+    assetUrl: "",
+    manualUrl: "",
+    pollInterval: 10,
+    maxWait: 1800,
+    taskTimeout: 10,
+    result: null,
+    loading: false,
+    error: "",
+  });
+  const [libraryState, setLibraryState] = useState({
+    tab: "url",
+    kind: "image",
+    title: "",
+    url: "",
+    query: "",
+    file: null,
+    filterKind: "all",
+  });
 
   async function refreshAll() {
     try {
@@ -656,15 +709,22 @@ function App() {
     refreshAll();
   }, []);
 
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      document.querySelectorAll(".panel-scroll").forEach((element) => {
+        element.scrollTop = 0;
+      });
+    });
+  }, [page]);
+
   return (
     <div className="app-shell">
       <Sidebar page={page} setPage={setPage} settings={settings} openSettings={() => setShowSettings(true)} />
       <main className="main-area">
-        <HeaderActions />
         {error && <div className="global-error">{error}</div>}
-        {page === "image" && <ImagePage assets={assets} refreshAssets={refreshAll} />}
-        {page === "video" && <VideoPage assets={assets} refreshAssets={refreshAll} />}
-        {page === "library" && <LibraryPage assets={assets} refreshAssets={refreshAll} />}
+        {page === "image" && <ImagePage assets={assets} refreshAssets={refreshAll} state={imageState} setState={setImageState} />}
+        {page === "video" && <VideoPage assets={assets} refreshAssets={refreshAll} state={videoState} setState={setVideoState} />}
+        {page === "library" && <LibraryPage assets={assets} refreshAssets={refreshAll} state={libraryState} setState={setLibraryState} />}
       </main>
       {showSettings && <SettingsModal settings={settings} onClose={() => setShowSettings(false)} onSaved={setSettings} />}
     </div>
