@@ -30,9 +30,10 @@ class AgnesClient:
         if not self.api_key:
             raise AgnesError("缺少 Agnes API Key。请先在左侧“设置”中填写并保存。")
 
+        url = path if path.startswith("http://") or path.startswith("https://") else self._url(path)
         response = requests.request(
             method,
-            self._url(path),
+            url,
             headers=self._headers(),
             timeout=self.timeout,
             **kwargs,
@@ -52,19 +53,22 @@ class AgnesClient:
     def create_video(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/videos", json=payload)
 
-    def get_video(self, task_id: str) -> dict[str, Any]:
-        return self._request("GET", f"/videos/{task_id}")
+    def get_video(self, video_id: str, model_name: str = "agnes-video-v2.0") -> dict[str, Any]:
+        api_root = self.base_url.rstrip("/")
+        if api_root.endswith("/v1"):
+            api_root = api_root[:-3]
+        return self._request("GET", f"{api_root}/agnesapi", params={"video_id": video_id, "model_name": model_name})
 
     def wait_for_video(
         self,
-        task_id: str,
+        video_id: str,
         poll_seconds: int = 10,
         max_wait_seconds: int = 1800,
     ) -> dict[str, Any]:
         deadline = time.time() + max_wait_seconds
         last: dict[str, Any] = {}
         while time.time() < deadline:
-            last = self.get_video(task_id)
+            last = self.get_video(video_id)
             status = str(last.get("status", "")).lower()
             if status in {"completed", "failed"}:
                 return last

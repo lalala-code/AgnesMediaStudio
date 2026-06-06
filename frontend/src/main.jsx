@@ -65,6 +65,44 @@ function GlassInput(props) {
   return <input className="input" {...props} />;
 }
 
+function readAsDataUri(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("读取本地文件失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function buildImagePayload({ model, prompt, size, seed, sendSeed, tags, useImg2Img, responseFormat, imageInputs }) {
+  const body = { model, prompt, size };
+  if (sendSeed) body.seed = Number(seed);
+  const tagList = tags.split(",").map((v) => v.trim()).filter(Boolean);
+  if (useImg2Img) tagList.unshift("img2img");
+  if (tagList.length) body.tags = [...new Set(tagList)];
+  const extra = {};
+  if (responseFormat !== "omit") extra.response_format = responseFormat;
+  if (imageInputs.length) extra.image = imageInputs;
+  if (Object.keys(extra).length) body.extra_body = extra;
+  return body;
+}
+
+function getVideoUrl(response) {
+  return response?.remixed_from_video_id || response?.video_url || response?.url || "";
+}
+
+function isTerminalVideoStatus(status) {
+  return ["completed", "succeeded", "success", "failed", "error"].includes(String(status || "").toLowerCase());
+}
+
+function isVideoComplete(response) {
+  return Boolean(getVideoUrl(response)) || Boolean(response?.completed_at) || isTerminalVideoStatus(response?.status);
+}
+
+function isTransientVideoPollError(message) {
+  return /fail_to_fetch_task|not found|404|任务不存在/i.test(String(message || ""));
+}
+
 function GlassSelect(props) {
   const { value, onChange, options = [], placeholder = "请选择" } = props;
   const [open, setOpen] = useState(false);
@@ -350,27 +388,25 @@ function JsonPanel({ payload }) {
 
 function ImagePage({ assets, refreshAssets, state, setState }) {
   const update = (patch) => setState((current) => ({ ...current, ...patch }));
-  const { model, prompt, size, seed, sendSeed, tags, useImg2Img, responseFormat, assetUrl, manualUrl, downloadCopy, result, loading, error } = state;
+  const { model, prompt, size, seed, sendSeed, tags, useImg2Img, responseFormat, assetUrl, manualUrl, localImageFile, downloadCopy, result, loading, error } = state;
 
   const imageAssets = assets.filter((asset) => asset.kind === "image" && asset.remote_url);
+  const supportsDataUriInput = model === "agnes-image-2.0-flash";
   const payload = useMemo(() => {
-    const urls = [assetUrl, ...manualUrl.split("\n")].map((v) => v.trim()).filter(Boolean);
-    const body = { model, prompt, size };
-    if (sendSeed) body.seed = Number(seed);
-    const tagList = tags.split(",").map((v) => v.trim()).filter(Boolean);
-    if (useImg2Img) tagList.unshift("img2img");
-    if (tagList.length) body.tags = [...new Set(tagList)];
-    const extra = {};
-    if (responseFormat !== "omit") extra.response_format = responseFormat;
-    if (urls.length) extra.image = urls;
-    if (Object.keys(extra).length) body.extra_body = extra;
-    return body;
+    const imageInputs = [assetUrl, ...manualUrl.split("\n")].map((v) => v.trim()).filter(Boolean);
+    return buildImagePayload({ model, prompt, size, seed, sendSeed, tags, useImg2Img, responseFormat, imageInputs });
   }, [assetUrl, manualUrl, model, prompt, responseFormat, seed, sendSeed, size, tags, useImg2Img]);
 
   async function submit() {
-    update({ loading: true, error: "" });
+    update({ loading: true, error: "", result: null });
     try {
-      const response = await generateImage(payload);
+      let requestPayload = payload;
+      if (supportsDataUriInput && localImageFile) {
+        const dataUri = await readAsDataUri(localImageFile);
+        const imageInputs = [assetUrl, ...manualUrl.split("\n"), dataUri].map((v) => v.trim()).filter(Boolean);
+        requestPayload = buildImagePayload({ model, prompt, size, seed, sendSeed, tags, useImg2Img, responseFormat, imageInputs });
+      }
+      const response = await generateImage(requestPayload);
       update({ result: response });
       const urls = response?.data?.map((item) => item.url).filter(Boolean) || [];
       await Promise.all(urls.map((url, index) => addGeneratedAsset({
@@ -379,7 +415,7 @@ function ImagePage({ assets, refreshAssets, state, setState }) {
         title: `Generated image ${index + 1}`,
         prompt,
         model,
-        params: payload,
+        params: requestPayload,
         raw_response: response,
         download_copy: downloadCopy,
       })));
@@ -431,6 +467,15 @@ function ImagePage({ assets, refreshAssets, state, setState }) {
           <Field label="手动填写 extra_body.image URL">
             <GlassInput placeholder="支持 http(s) 链接" value={manualUrl} onChange={(event) => update({ manualUrl: event.target.value })} />
           </Field>
+          {supportsDataUriInput && (
+            <Field label="本地图片转 Data URI（仅 image 2.0）">
+              <label className="file-picker">
+                <input type="file" accept="image/*" onChange={(event) => update({ localImageFile: event.target.files?.[0] || null })} />
+                <span>选择图片</span>
+                <strong>{localImageFile?.name || "未选择图片"}</strong>
+              </label>
+            </Field>
+          )}
           <label className="check-row">
             <input type="checkbox" checked={downloadCopy} onChange={(event) => update({ downloadCopy: event.target.checked })} />
             将生成图片下载到本地资源库
@@ -448,7 +493,7 @@ function ImagePage({ assets, refreshAssets, state, setState }) {
           {error && <div className="error-box">{error}</div>}
           {loading && !error && <LoadingPreview type="image" />}
           {!loading && !result && !error && <EmptyPreview type="image" />}
-          {result?.data?.map((item, index) => (
+          {!loading && result?.data?.map((item, index) => (
             <div className="result-media" key={item.url || index}>
               <img src={item.url} alt={`生成图片 ${index + 1}`} />
               <code>{item.url}</code>
@@ -464,8 +509,9 @@ function ImagePage({ assets, refreshAssets, state, setState }) {
 
 function VideoPage({ assets, refreshAssets, state, setState }) {
   const update = (patch) => setState((current) => ({ ...current, ...patch }));
-  const { model, prompt, mode, ratio, duration, frames, fps, steps, seed, negativePrompt, assetUrl, manualUrl, pollInterval, maxWait, taskTimeout, result, loading, error } = state;
-  const imageAssets = assets.filter((asset) => asset.kind === "image" && asset.remote_url);
+  const { model, prompt, mode, ratio, duration, frames, fps, steps, seed, negativePrompt, assetUrl, manualUrl, localInputFile, pollInterval, maxWait, taskTimeout, result, loading, error } = state;
+  const inputAssets = assets.filter((asset) => ["image", "video"].includes(asset.kind) && asset.remote_url);
+  const safeMode = ["ti2vid", "keyframes"].includes(mode) ? mode : "ti2vid";
 
   const [width, height] = ratio.split("x").map(Number);
   const payload = useMemo(() => {
@@ -473,7 +519,7 @@ function VideoPage({ assets, refreshAssets, state, setState }) {
     const body = {
       model,
       prompt,
-      mode,
+      mode: safeMode,
       width,
       height,
       num_frames: Number(frames),
@@ -485,32 +531,62 @@ function VideoPage({ assets, refreshAssets, state, setState }) {
     if (negativePrompt.trim()) body.negative_prompt = negativePrompt.trim();
     if (images.length) {
       body.image = images.length === 1 ? images[0] : images;
-      body.extra_body = { image: images, mode };
+      body.extra_body = { image: images, mode: safeMode };
     }
     return body;
-  }, [assetUrl, duration, frames, fps, height, manualUrl, mode, model, negativePrompt, prompt, seed, steps, width]);
+  }, [assetUrl, duration, frames, fps, height, manualUrl, safeMode, model, negativePrompt, prompt, seed, steps, width]);
 
   async function submit() {
     update({ loading: true, error: "", result: null });
     try {
-      let response = await createVideo(payload);
-      update({ result: response });
-      const taskId = response.task_id || response.id;
-      const started = Date.now();
-      while (taskId && Date.now() - started < maxWait * 1000) {
-        await new Promise((resolve) => setTimeout(resolve, pollInterval * 1000));
-        response = await getVideo(taskId);
-        update({ result: response });
-        if (["completed", "failed"].includes(String(response.status).toLowerCase())) break;
+      let requestPayload = payload;
+      if (localInputFile) {
+        const uploaded = await uploadStorageAsset({
+          kind: localInputFile.type.startsWith("video/") ? "video" : "image",
+          title: localInputFile.name,
+          file: localInputFile,
+        });
+        const uploadedUrl = uploaded.remote_url;
+        const images = [assetUrl, manualUrl, uploadedUrl].map((item) => item.trim()).filter(Boolean);
+        requestPayload = {
+          ...payload,
+          image: images.length === 1 ? images[0] : images,
+          extra_body: { ...(payload.extra_body || {}), image: images, mode: safeMode },
+        };
+        refreshAssets();
       }
-      if (response.video_url) {
+      let response = await createVideo(requestPayload);
+      update({ result: response });
+      const videoId = response.video_id;
+      if (!videoId) throw new Error("Agnes 创建视频任务后没有返回 video_id，无法按 V2.0 推荐方式轮询。");
+      const started = Date.now();
+      while (Date.now() - started < maxWait * 1000) {
+        await new Promise((resolve) => setTimeout(resolve, pollInterval * 1000));
+        try {
+          response = await getVideo(videoId);
+          update({ result: response, error: "" });
+        } catch (pollError) {
+          if (!isTransientVideoPollError(pollError.message)) throw pollError;
+          update({
+            result: {
+              ...response,
+              status: response.status || "queued",
+              last_poll_error: pollError.message,
+            },
+          });
+          continue;
+        }
+        if (isVideoComplete(response)) break;
+      }
+      const videoUrl = getVideoUrl(response);
+      if (videoUrl) {
         await addGeneratedAsset({
           kind: "video",
-          url: response.video_url,
+          url: videoUrl,
           title: "Generated video",
           prompt,
           model,
-          params: payload,
+          params: requestPayload,
           raw_response: response,
           download_copy: true,
         });
@@ -532,7 +608,7 @@ function VideoPage({ assets, refreshAssets, state, setState }) {
           <Field label="模型 model"><GlassSelect value={model} onChange={(event) => update({ model: event.target.value })} options={VIDEO_MODELS} /></Field>
           <Field label="提示词 prompt"><textarea className="input textarea" value={prompt} maxLength={2000} onChange={(event) => update({ prompt: event.target.value })} /><span className="counter">{prompt.length}/2000</span></Field>
           <div className="grid two">
-            <Field label="模式 mode"><GlassSelect value={mode} onChange={(event) => update({ mode: event.target.value })} options={["s2vd", "ti2vid", "keyframes"]} /></Field>
+            <Field label="模式 mode"><GlassSelect value={safeMode} onChange={(event) => update({ mode: event.target.value })} options={["ti2vid", "keyframes"]} /></Field>
             <Field label="宽高比 ratio"><GlassSelect value={ratio} onChange={(event) => update({ ratio: event.target.value })} options={[{ value: "1152x768", label: "3:2 (1152x768)" }, { value: "1280x720", label: "16:9 (1280x720)" }, { value: "768x1152", label: "2:3 (768x1152)" }]} /></Field>
           </div>
           <div className="grid three">
@@ -546,9 +622,16 @@ function VideoPage({ assets, refreshAssets, state, setState }) {
           </div>
           <Field label="负面提示词 negative_prompt"><GlassInput placeholder="输入负面提示词（可选）" value={negativePrompt} onChange={(event) => update({ negativePrompt: event.target.value })} /></Field>
           <div className="grid two">
-            <Field label="从图像或视频 image / extra_body.image"><GlassSelect value={assetUrl} onChange={(event) => update({ assetUrl: event.target.value })} options={[{ value: "", label: "Choose image" }, ...imageAssets.map((asset) => ({ value: asset.remote_url, label: asset.title }))]} /></Field>
+            <Field label="从资源库选择 image / extra_body.image"><GlassSelect value={assetUrl} onChange={(event) => update({ assetUrl: event.target.value })} options={[{ value: "", label: "选择公网图片或视频 URL" }, ...inputAssets.map((asset) => ({ value: asset.remote_url, label: `${asset.kind === "video" ? "Video" : "Image"} · ${asset.title}` }))]} /></Field>
             <Field label="手动填写 image URL"><GlassInput placeholder="支持 http(s) 链接" value={manualUrl} onChange={(event) => update({ manualUrl: event.target.value })} /></Field>
           </div>
+          <Field label="本地图片/视频（先上传对象存储）">
+            <label className="file-picker">
+              <input type="file" accept="image/*,video/*" onChange={(event) => update({ localInputFile: event.target.files?.[0] || null })} />
+              <span>选择文件</span>
+              <strong>{localInputFile?.name || "未选择文件"}</strong>
+            </label>
+          </Field>
           <div className="grid three">
             <Field label="任务超时间（分） task_timeout"><NumberStepper value={taskTimeout} setValue={(value) => update({ taskTimeout: value })} min={1} max={60} /></Field>
             <Field label="轮询间隔（秒） poll_interval"><NumberStepper value={pollInterval} setValue={(value) => update({ pollInterval: value })} min={3} max={120} /></Field>
@@ -568,7 +651,7 @@ function VideoPage({ assets, refreshAssets, state, setState }) {
             <div className="task-card">
               <div className="task-status">{result.status || "unknown"}<span>{result.progress ?? 0}%</span></div>
               <pre>{JSON.stringify(result, null, 2)}</pre>
-              {result.video_url && <video src={result.video_url} controls />}
+              {getVideoUrl(result) && <video src={getVideoUrl(result)} controls />}
             </div>
           )}
           </div>
@@ -717,6 +800,7 @@ function App() {
     responseFormat: "url",
     assetUrl: "",
     manualUrl: "",
+    localImageFile: null,
     downloadCopy: true,
     result: null,
     loading: false,
@@ -725,7 +809,7 @@ function App() {
   const [videoState, setVideoState] = useState({
     model: VIDEO_MODELS[0],
     prompt: "A slow cinematic dolly shot through a neon greenhouse while glass flowers bloom with synchronized ambient sound",
-    mode: "s2vd",
+    mode: "ti2vid",
     ratio: "1152x768",
     duration: 5,
     frames: 121,
@@ -735,7 +819,8 @@ function App() {
     negativePrompt: "",
     assetUrl: "",
     manualUrl: "",
-    pollInterval: 10,
+    localInputFile: null,
+    pollInterval: 5,
     maxWait: 1800,
     taskTimeout: 10,
     result: null,
