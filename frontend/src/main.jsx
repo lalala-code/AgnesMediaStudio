@@ -372,13 +372,13 @@ function LoadingPreview({ type }) {
   );
 }
 
-function JsonPanel({ payload }) {
+function JsonPanel({ payload, title = "请求 JSON" }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="json-panel">
       <button onClick={() => setOpen(!open)}>
         <ChevronDown size={18} className={open ? "rotate" : ""} />
-        请求 JSON
+        {title}
         <span>›</span>
       </button>
       {open && <pre>{JSON.stringify(payload, null, 2)}</pre>}
@@ -650,8 +650,8 @@ function VideoPage({ assets, refreshAssets, state, setState }) {
           {result && (
             <div className="task-card">
               <div className="task-status">{result.status || "unknown"}<span>{result.progress ?? 0}%</span></div>
-              <pre>{JSON.stringify(result, null, 2)}</pre>
               {getVideoUrl(result) && <video src={getVideoUrl(result)} controls />}
+              <JsonPanel payload={result} title="响应详情" />
             </div>
           )}
           </div>
